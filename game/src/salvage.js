@@ -2,6 +2,7 @@
 // score. The twist lives here: fuel is money. Every burn costs fuel,
 // refuelling costs credits, and the fuel you bring home is worth credits.
 import { addLog } from './scan.js';
+import { showBanner } from './render.js';
 
 export const SALVAGE_RANGE = 95;
 export const SALVAGE_TIME = 1.2; // seconds holding E beside a derelict
@@ -57,6 +58,7 @@ function finishSalvage(state, d) {
   const taken = Math.min(room, d.parts);
   for (let i = 0; i < taken; i++) state.cargo.push({ value: d.partValue, from: d.name });
   let msg = `Salvaged ${d.name}: +${taken} part${taken !== 1 ? 's' : ''}`;
+  if (d.deep) msg += ' — a deep wreck, parts worth double';
   if (taken < d.parts) msg += ` (cargo full, ${d.parts - taken} left behind)`;
   if (d.fuelCells > 0) {
     const gain = 15 * d.fuelCells;
@@ -65,6 +67,7 @@ function finishSalvage(state, d) {
   }
   msg += '.';
   addLog(state, msg);
+  showBanner(state, `SALVAGED ${d.name} — +${taken} PART${taken !== 1 ? 'S' : ''}`);
   state.audio?.salvage();
 }
 
@@ -86,6 +89,7 @@ function dock(state) {
   state.stats.docks++;
   if (sold > 0 || bought > 0) {
     addLog(state, `Docked at ${s.name}: sold ${sold} part${sold !== 1 ? 's' : ''} for ${earned} cr, refuelled ${bought} fuel for ${cost} cr.`);
+    showBanner(state, `DOCKED — SOLD ${sold} PART${sold !== 1 ? 'S' : ''} FOR ${earned} CR`);
   } else {
     addLog(state, `Docked at ${s.name}: cargo empty, tanks already full.`);
   }

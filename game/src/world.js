@@ -2,6 +2,7 @@
 // derelict ships worth salvaging, and drifting asteroids. Generation is
 // seeded, so the same seed always builds the same system.
 import { mulberry32, range, pick, intRange } from './rng.js';
+import { createBeacon } from './beacon.js';
 
 export const WORLD_WIDTH = 3200;
 export const WORLD_HEIGHT = 2400;
@@ -37,14 +38,18 @@ export function createWorld(seed) {
       ok = Math.hypot(x - station.x, y - station.y) > 420
         && planets.every((p) => Math.hypot(x - p.x, y - p.y) > p.radius + 220);
     }
+    // Deep wrecks, far from Haven Ring, hold parts worth double: the
+    // long haul out pays, the short hop home is safe but poor.
+    const deep = Math.hypot(x - station.x, y - station.y) > 1500;
     return {
       id: i,
       name,
       x,
       y,
       parts: intRange(rng, 1, 3),
-      partValue: intRange(rng, 8, 25),
+      partValue: deep ? intRange(rng, 16, 30) : intRange(rng, 8, 18),
       fuelCells: rng() < 0.45 ? 1 : 0,
+      deep,
       salvaged: false,
       revealed: false,
       angle: rng() * Math.PI * 2,
@@ -76,5 +81,5 @@ export function createWorld(seed) {
     });
   }
 
-  return { seed, width: WORLD_WIDTH, height: WORLD_HEIGHT, planets, station, derelicts, asteroids, stars };
+  return { seed, width: WORLD_WIDTH, height: WORLD_HEIGHT, planets, station, beacon: createBeacon(), derelicts, asteroids, stars };
 }

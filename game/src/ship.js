@@ -8,7 +8,7 @@ export const THRUST_BURN = 5; // fuel per second of thrust
 export const SHIP_RADIUS = 14;
 
 export function createShip(x, y) {
-  return { x, y, vx: 0, vy: 0, angle: -Math.PI / 2, thrusting: false, flame: 0 };
+  return { x, y, vx: 0, vy: 0, angle: -Math.PI / 2, thrusting: false, flame: 0, trail: [] };
 }
 
 // Steer the ship toward a point (mouse steering). Returns the turn applied.
@@ -92,6 +92,13 @@ export function updateShip(ship, input, world, state, dt) {
   ship.x += ship.vx * dt;
   ship.y += ship.vy * dt;
   state.stats.distance += speed * dt;
+
+  // Engine trail: the last few seconds of flight, so thrust and drift
+  // stay visible on screen after the flame is gone.
+  if (speed > 25) {
+    ship.trail.push({ x: ship.x, y: ship.y });
+    if (ship.trail.length > 26) ship.trail.shift();
+  }
 
   // World edge: bounce softly back in.
   if (ship.x < 40) { ship.x = 40; ship.vx = Math.abs(ship.vx) * 0.6; }

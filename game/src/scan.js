@@ -1,5 +1,7 @@
 // scan.js — the scanner pulse and the ship's log. A scan reveals what a
 // derelict holds and surveys a planet the first time it is scanned.
+import { showBanner } from './render.js';
+import { BEACON_SURVEY_BONUS } from './beacon.js';
 
 export const SCAN_RADIUS = 620;
 export const SCAN_COST = 1; // fuel
@@ -32,7 +34,18 @@ export function doScan(state) {
       state.stats.surveyed++;
       state.credits += 5;
       addLog(state, `Surveyed ${p.name} — ${p.blurb}. +5 cr survey bonus.`);
+      showBanner(state, `SURVEYED ${p.name} — +5 CR`);
     }
+  }
+  // The Ancient Beacon is the long-range goal: one scan out here pays
+  // five times a planet survey.
+  const b = state.world.beacon;
+  if (b && !b.surveyed && Math.hypot(b.x - state.ship.x, b.y - state.ship.y) < SCAN_RADIUS) {
+    b.surveyed = true;
+    state.stats.surveyed++;
+    state.credits += BEACON_SURVEY_BONUS;
+    addLog(state, `Surveyed the ANCIENT BEACON — a pre-human relay, still humming. +${BEACON_SURVEY_BONUS} cr.`);
+    showBanner(state, `ANCIENT BEACON SURVEYED — +${BEACON_SURVEY_BONUS} CR`);
   }
   if (found === 0 && state.stats.surveyed === 0) {
     addLog(state, 'Scan: nothing new in range. Fly further out.');

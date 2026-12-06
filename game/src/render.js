@@ -1,8 +1,17 @@
 // render.js — everything the player sees: the starfield, the planets and
 // wrecks, the ship, the HUD (fuel, cargo, credits, timer), the minimap,
 // the log, and the start and end screens. All canvas, no images.
+import { drawBeacon } from './beacon.js';
+
 export const VIEW_W = 1280;
 export const VIEW_H = 720;
+
+// A discovery banner: big centre text that lands when a scan, a salvage
+// or a slingshot pays off, then fades. Set by scan.js, salvage.js and
+// main.js; drawn here.
+export function showBanner(state, text) {
+  state.banner = { text, t: 2.6 };
+}
 
 const FONT = "'Courier New', monospace";
 const TITLE_FONT = "bold 64px 'Courier New', monospace";
@@ -37,6 +46,17 @@ function drawPlay(ctx, state, input) {
     ctx.globalAlpha = tw * (0.4 + s.layer * 0.3);
     ctx.fillStyle = '#dfe8ff';
     ctx.fillRect(sx, sy, s.size, s.size);
+    // The brightest stars get a sparkle cross.
+    if (s.size >= 2) {
+      ctx.strokeStyle = '#dfe8ff';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(sx - 4, sy);
+      ctx.lineTo(sx + 4, sy);
+      ctx.moveTo(sx, sy - 4);
+      ctx.lineTo(sx, sy + 4);
+      ctx.stroke();
+    }
   }
   ctx.globalAlpha = 1;
 
@@ -45,6 +65,7 @@ function drawPlay(ctx, state, input) {
   ctx.translate(-camX, -camY);
   drawScanPulse(ctx, state);
   for (const p of world.planets) drawPlanet(ctx, p, state.time);
+  drawBeacon(ctx, world.beacon, state.time);
   drawStation(ctx, world.station, state.time);
   for (const d of world.derelicts) drawDerelict(ctx, d, state.time);
   for (const a of world.asteroids) drawAsteroid(ctx, a);
@@ -55,14 +76,17 @@ function drawPlay(ctx, state, input) {
   drawMinimap(ctx, state);
   drawLog(ctx, state);
   drawHint(ctx, state);
+  drawBanner(ctx, state);
+  drawOffscreenMarkers(ctx, state);
   drawButtons(ctx, state);
 }
 
 function drawNebula(ctx, camX, camY, time) {
   const blobs = [
-    { x: 200, y: 140, r: 260, c: 'rgba(64, 48, 120, 0.20)' },
-    { x: 980, y: 560, r: 300, c: 'rgba(24, 90, 110, 0.18)' },
-    { x: 640, y: 300, r: 200, c: 'rgba(120, 50, 70, 0.12)' },
+    { x: 200, y: 140, r: 260, c: 'rgba(64, 48, 120, 0.28)' },
+    { x: 980, y: 560, r: 300, c: 'rgba(24, 90, 110, 0.24)' },
+    { x: 640, y: 300, r: 200, c: 'rgba(120, 50, 70, 0.18)' },
+    { x: 1120, y: 120, r: 220, c: 'rgba(90, 60, 140, 0.16)' },
   ];
   for (const b of blobs) {
     const g = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r);
@@ -85,6 +109,69 @@ function drawScanPulse(ctx, state) {
   ctx.globalAlpha = 1;
 }
 
+// Deterministic surface detail for one planet, from its name: the same
+// planet always shows the same bands, craters, cracks or clouds.
+function drawPlanetSurface(ctx, p) {
+  let seed = 0;
+  for (const c of p.name) seed = (seed * 31 + c.charCodeAt(0)) >>> 0;
+  const rnd = () => {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+  ctx.clip();
+  if (p.ring) {
+    // ILYA, the banded gas giant.
+    const bands = ['rgba(255,255,255,0.20)', 'rgba(120,70,20,0.25)', 'rgba(255,230,170,0.18)', 'rgba(90,50,20,0.22)'];
+    bands.forEach((c, i) => {
+      ctx.fillStyle = c;
+      ctx.fillRect(p.x - p.radius, p.y - p.radius * 0.6 + i * p.radius * 0.36, p.radius * 2, p.radius * 0.2);
+    });
+    ctx.fillStyle = 'rgba(200,90,60,0.55)';
+    ctx.beginPath();
+    ctx.ellipse(p.x + p.radius * 0.3, p.y + p.radius * 0.25, p.radius * 0.22, p.radius * 0.12, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (p.name === 'MARROW') {
+    for (let i = 0; i < 9; i++) {
+      ctx.fillStyle = 'rgba(40,25,10,0.35)';
+      ctx.beginPath();
+      ctx.arc(p.x + (rnd() - 0.5) * p.radius * 1.5, p.y + (rnd() - 0.5) * p.radius * 1.5, 4 + rnd() * 9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (p.name === 'SOLENNE') {
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 6; i++) {
+      const a = rnd() * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.x + Math.cos(a) * p.radius, p.y + Math.sin(a) * p.radius);
+      ctx.stroke();
+    }
+  } else if (p.name === 'TETHYS') {
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath();
+      ctx.ellipse(p.x + (rnd() - 0.5) * p.radius, p.y + (rnd() - 0.5) * p.radius * 0.8, 26 + rnd() * 20, 7 + rnd() * 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else {
+    // VERA, the rust-red rock world.
+    for (let i = 0; i < 7; i++) {
+      ctx.fillStyle = 'rgba(60,20,10,0.30)';
+      ctx.beginPath();
+      ctx.arc(p.x + (rnd() - 0.5) * p.radius * 1.4, p.y + (rnd() - 0.5) * p.radius * 1.4, 6 + rnd() * 12, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
 function drawPlanet(ctx, p, time) {
   // Atmosphere glow.
   const glow = ctx.createRadialGradient(p.x, p.y, p.radius * 0.7, p.x, p.y, p.radius * 1.5);
@@ -103,6 +190,10 @@ function drawPlanet(ctx, p, time) {
   ctx.beginPath();
   ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
   ctx.fill();
+  // Surface detail, clipped to the disc, so each planet reads as a
+  // place: bands on the gas giant, craters on the desert, cracks on
+  // the ice world, cloud swirls on the ocean world, rust on the rock.
+  drawPlanetSurface(ctx, p);
   if (p.ring) {
     ctx.strokeStyle = '#d8b06a88';
     ctx.lineWidth = 7;
@@ -155,9 +246,17 @@ function drawDerelict(ctx, d, time) {
   if (d.salvaged) {
     ctx.globalAlpha = 0.35;
   }
+  // Debris field around the wreck.
+  ctx.fillStyle = '#8a94a6';
+  for (let i = 0; i < 6; i++) {
+    const a = d.id * 1.7 + i * 1.05;
+    const r = 26 + ((d.id * 7 + i * 13) % 18);
+    ctx.fillRect(d.x + Math.cos(a) * r, d.y + Math.sin(a) * r, 3, 3);
+  }
   ctx.save();
   ctx.translate(d.x, d.y);
   ctx.rotate(d.angle);
+  ctx.scale(1.4, 1.4);
   ctx.fillStyle = '#8a94a6';
   ctx.beginPath();
   ctx.moveTo(18, 0);
@@ -181,9 +280,9 @@ function drawDerelict(ctx, d, time) {
   ctx.font = `bold 12px ${FONT}`;
   ctx.textAlign = 'center';
   const label = d.salvaged ? `${d.name} — SALVAGED` : d.revealed
-    ? `${d.name} — ${d.parts} parts${d.fuelCells ? ' + fuel' : ''}`
+    ? `${d.name} — ${d.parts === 1 ? '1 part' : `${d.parts} parts`}${d.fuelCells ? ' + fuel' : ''}${d.deep ? ' · DEEP ×2' : ''}`
     : 'UNKNOWN SIGNAL';
-  ctx.fillText(label, d.x, d.y + 30);
+  ctx.fillText(label, d.x, d.y + 34);
 }
 
 function drawAsteroid(ctx, a) {
@@ -206,6 +305,18 @@ function drawAsteroid(ctx, a) {
 }
 
 function drawShip(ctx, ship, time) {
+  // Engine trail: a fading line through the last seconds of flight.
+  if (ship.trail && ship.trail.length > 1) {
+    for (let i = 1; i < ship.trail.length; i++) {
+      const f = i / ship.trail.length;
+      ctx.strokeStyle = `rgba(255, 180, 60, ${f * 0.5})`;
+      ctx.lineWidth = 1 + f * 2;
+      ctx.beginPath();
+      ctx.moveTo(ship.trail[i - 1].x, ship.trail[i - 1].y);
+      ctx.lineTo(ship.trail[i].x, ship.trail[i].y);
+      ctx.stroke();
+    }
+  }
   ctx.save();
   ctx.translate(ship.x, ship.y);
   ctx.rotate(ship.angle);
@@ -299,6 +410,7 @@ function drawMinimap(ctx, state) {
   };
   for (const p of state.world.planets) dot(p.x, p.y, p.color, 4);
   dot(state.world.station.x, state.world.station.y, '#ffd21f', 4);
+  if (state.world.beacon && !state.world.beacon.surveyed) dot(state.world.beacon.x, state.world.beacon.y, '#7fe0ff', 3);
   for (const d of state.world.derelicts) {
     if (!d.salvaged) dot(d.x, d.y, d.revealed ? '#ff9d2e' : '#5a6474', 2.5);
   }
@@ -339,6 +451,76 @@ function drawHint(ctx, state) {
   ctx.textAlign = 'center';
   ctx.fillText(hint, VIEW_W / 2, VIEW_H - 18);
   ctx.textAlign = 'left';
+}
+
+function drawBanner(ctx, state) {
+  const b = state.banner;
+  if (!b || b.t <= 0) return;
+  const alpha = Math.min(1, b.t / 0.6);
+  ctx.globalAlpha = alpha;
+  ctx.font = `bold 20px ${FONT}`;
+  const w = ctx.measureText(b.text).width + 48;
+  ctx.fillStyle = 'rgba(0,0,0,0.55)';
+  ctx.fillRect(VIEW_W / 2 - w / 2 - 24, 196, w + 48, 44);
+  ctx.strokeStyle = '#ffd21f';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(VIEW_W / 2 - w / 2 - 24, 196, w + 48, 44);
+  ctx.fillStyle = '#ffd21f';
+  ctx.textAlign = 'center';
+  ctx.fillText(b.text, VIEW_W / 2, 225);
+  ctx.textAlign = 'left';
+  ctx.globalAlpha = 1;
+}
+
+// Edge arrows toward the things worth flying to when they are off
+// screen: the station, the beacon, and the nearest revealed wreck.
+function drawOffscreenMarkers(ctx, state) {
+  const camX = state.camera.x - VIEW_W / 2;
+  const camY = state.camera.y - VIEW_H / 2;
+  const targets = [];
+  targets.push({ x: state.world.station.x, y: state.world.station.y, label: 'HAVEN RING', color: '#ffd21f' });
+  if (state.world.beacon && !state.world.beacon.surveyed) {
+    targets.push({ x: state.world.beacon.x, y: state.world.beacon.y, label: 'BEACON +25', color: '#7fe0ff' });
+  }
+  let nearest = null;
+  let nearestD = Infinity;
+  for (const d of state.world.derelicts) {
+    if (d.salvaged || !d.revealed) continue;
+    const dist = Math.hypot(d.x - state.ship.x, d.y - state.ship.y);
+    if (dist < nearestD) {
+      nearestD = dist;
+      nearest = d;
+    }
+  }
+  if (nearest) targets.push({ x: nearest.x, y: nearest.y, label: nearest.name, color: '#ff9d2e' });
+  for (const t of targets) {
+    const sx = t.x - camX;
+    const sy = t.y - camY;
+    if (sx > 40 && sx < VIEW_W - 40 && sy > 40 && sy < VIEW_H - 40) continue;
+    let cx = Math.max(40, Math.min(VIEW_W - 40, sx));
+    let cy = Math.max(40, Math.min(VIEW_H - 48, sy));
+    // Keep the arrow out of the log box at bottom-left.
+    if (cx < 600 && cy > 560) cy = 560;
+    const ang = Math.atan2(sy - cy, sx - cx);
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(ang);
+    ctx.fillStyle = t.color;
+    ctx.beginPath();
+    ctx.moveTo(12, 0);
+    ctx.lineTo(-8, -8);
+    ctx.lineTo(-8, 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = t.color;
+    ctx.font = `bold 11px ${FONT}`;
+    ctx.textAlign = 'center';
+    const lx = Math.max(60, Math.min(VIEW_W - 60, cx));
+    const ly = cy > VIEW_H - 80 ? cy - 20 : cy + 24;
+    ctx.fillText(t.label, lx, ly);
+    ctx.textAlign = 'left';
+  }
 }
 
 export const END_RUN_BUTTON = { x: 1130, y: 640, w: 130, h: 36 };
@@ -417,6 +599,7 @@ function drawStart(ctx, state) {
     'Dock at HAVEN RING to sell cargo and refuel — refuel is not free.',
     'SPACE scans for wrecks and surveys planets (+5 cr each).',
     'Whip past a planet for a free gravity slingshot — no fuel burned.',
+    'Deep wrecks pay double. The ANCIENT BEACON at the far edge pays 25 cr.',
     'Mind the asteroids. 5 minutes on the clock. Cash out with END RUN.',
   ];
   lines.forEach((l, i) => ctx.fillText('• ' + l, 290, 326 + i * 24));
